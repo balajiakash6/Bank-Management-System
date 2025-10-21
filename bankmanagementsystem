@@ -1,0 +1,103 @@
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.*;
+import java.sql.*;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+
+public class BankManagement extends JFrame {
+    JTextField accNo, name, amount, transferAcc;
+    JComboBox<String> type;
+    JTextArea display;
+    Connection con;
+
+    public BankManagement() {
+        setTitle("Bank Account Management");
+        setSize(600,500);
+        setLayout(new FlowLayout());
+        setDefaultCloseOperation(EXIT_ON_CLOSE);
+
+        accNo = new JTextField(5);
+        name = new JTextField(10);
+        amount = new JTextField(7);
+        transferAcc = new JTextField(5);
+        type = new JComboBox<>(new String[]{"Deposit","Withdraw","Transfer"});
+        display = new JTextArea(20,40);
+
+        JButton create = new JButton("Create Account");
+        JButton txn = new JButton("Perform Transaction");
+        JButton view = new JButton("View Accounts");
+
+        add(new JLabel("Account No")); add(accNo);
+        add(new JLabel("Name")); add(name);
+        add(create);
+        add(new JLabel("Type")); add(type);
+        add(new JLabel("Amount")); add(amount);
+        add(new JLabel("Transfer Acc No")); add(transferAcc);
+        add(txn);
+        add(view);
+        add(new JScrollPane(display));
+
+        try{
+            con = DriverManager.getConnection("jdbc:sqlite:bank.db");
+            Statement st = con.createStatement();
+            st.execute("CREATE TABLE IF NOT EXISTS accounts(acc_no INTEGER PRIMARY KEY, name TEXT, balance REAL)");
+            st.execute("CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY AUTOINCREMENT, acc_no INTEGER, type TEXT, amount REAL, date TEXT)");
+        } catch(Exception e){ e.printStackTrace(); }
+
+        create.addActionListener(ae -> {
+            try{
+                PreparedStatement ps = con.prepareStatement("INSERT INTO accounts VALUES (?,?,?)");
+                ps.setInt(1,Integer.parseInt(accNo.getText()));
+                ps.setString(2,name.getText());
+                ps.setDouble(3,0.0);
+                ps.executeUpdate();
+            } catch(Exception e){ e.printStackTrace(); }
+        });
+
+        txn.addActionListener(ae -> {
+            try{
+                int aNo = Integer.parseInt(accNo.getText());
+                double amt = Double.parseDouble(amount.getText());
+                String t = type.getSelectedItem().toString();
+                if(t.equals("Deposit")){
+                    PreparedStatement ps = con.prepareStatement("UPDATE accounts SET balance=balance+? WHERE acc_no=?");
+                    ps.setDouble(1,amt); ps.setInt(2,aNo); ps.executeUpdate();
+                    ps = con.prepareStatement("INSERT INTO transactions(acc_no,type,amount,date) VALUES (?,?,?,?)");
+                    ps.setInt(1,aNo); ps.setString(2,"Deposit"); ps.setDouble(3,amt); ps.setString(4,new SimpleDateFormat("yyyy-MM-dd").format(new Date())); ps.executeUpdate();
+                } else if(t.equals("Withdraw")){
+                    PreparedStatement ps = con.prepareStatement("UPDATE accounts SET balance=balance-? WHERE acc_no=? AND balance>=?");
+                    ps.setDouble(1,amt); ps.setInt(2,aNo); ps.setDouble(3,amt); ps.executeUpdate();
+                    ps = con.prepareStatement("INSERT INTO transactions(acc_no,type,amount,date) VALUES (?,?,?,?)");
+                    ps.setInt(1,aNo); ps.setString(2,"Withdraw"); ps.setDouble(3,amt); ps.setString(4,new SimpleDateFormat("yyyy-MM-dd").format(new Date())); ps.executeUpdate();
+                } else if(t.equals("Transfer")){
+                    int toAcc = Integer.parseInt(transferAcc.getText());
+                    PreparedStatement ps = con.prepareStatement("UPDATE accounts SET balance=balance-? WHERE acc_no=? AND balance>=?");
+                    ps.setDouble(1,amt); ps.setInt(2,aNo); ps.setDouble(3,amt);
+                    int rows = ps.executeUpdate();
+                    if(rows>0){
+                        ps = con.prepareStatement("UPDATE accounts SET balance=balance+? WHERE acc_no=?");
+                        ps.setDouble(1,amt); ps.setInt(2,toAcc); ps.executeUpdate();
+                        ps = con.prepareStatement("INSERT INTO transactions(acc_no,type,amount,date) VALUES (?,?,?,?)");
+                        ps.setInt(1,aNo); ps.setString(2,"Transfer Out"); ps.setDouble(3,amt); ps.setString(4,new SimpleDateFormat("yyyy-MM-dd").format(new Date())); ps.executeUpdate();
+                        ps = con.prepareStatement("INSERT INTO transactions(acc_no,type,amount,date) VALUES (?,?,?,?)");
+                        ps.setInt(1,toAcc); ps.setString(2,"Transfer In"); ps.setDouble(3,amt); ps.setString(4,new SimpleDateFormat("yyyy-MM-dd").format(new Date())); ps.executeUpdate();
+                    }
+                }
+            } catch(Exception e){ e.printStackTrace(); }
+        });
+
+        view.addActionListener(ae -> {
+            display.setText("");
+            try{
+                Statement st = con.createStatement();
+                ResultSet rs = st.executeQuery("SELECT * FROM accounts");
+                while(rs.next()){ display.append(rs.getInt(1)+" "+rs.getString(2)+" "+rs.getDouble(3)+"\n"); }
+            } catch(Exception e){ e.printStackTrace(); }
+        });
+
+        setVisible(true);
+    }
+
+    public static void main(String[] args){ new BankManagement(); }
+}
